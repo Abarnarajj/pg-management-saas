@@ -116,7 +116,12 @@ class AuthService {
 
   Future<bool> reloadAndCheckVerified() async {
     await _auth.currentUser?.reload();
-    return _auth.currentUser?.emailVerified ?? false;
+    final verified = _auth.currentUser?.emailVerified ?? false;
+    if (verified) {
+      // Force-refresh ID token so Firestore rules see email_verified == true.
+      await _auth.currentUser?.getIdToken(true);
+    }
+    return verified;
   }
 
   Future<void> sendPasswordResetEmail(String email) async {
