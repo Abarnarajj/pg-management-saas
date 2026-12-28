@@ -1,0 +1,188 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: owners/{ownerId}
+    // Document ID: Firebase Auth UID (must equal request.auth.uid)
+    // Fields:
+    //   - email: string (required, valid email format, <= 254 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - phone: string (optional, <= 30 chars)
+    //   - createdAt: timestamp (required, == request.time on create, immutable)
+    //
+    // Collection: owners/{ownerId}/branches/{branchId}
+    // Document ID: Auto-generated branch ID
+    // Fields:
+    //   - name: string (required, 1..120 chars)
+    //   - address: string (required, <= 500 chars)
+    //   - contact: string (required, <= 100 chars)
+    //   - isArchived: bool (required)
+    //   - createdAt: timestamp (required, == request.time on create, immutable)
+    //
+    // Subcollections under owners/{ownerId}/branches/{branchId}/:
+    //   - floors/{floorId}
+    //   - rooms/{roomId}
+    //   - beds/{bedId}
+    //   - tenants/{tenantId}
+    //     - tenants/{tenantId}/bedHistory/{historyId}
+    //   - rentInvoices/{invoiceId}
+    //   - payments/{paymentId}
+    //   - deposits/{depositId}
+    //   - expenses/{expenseId}
+    //   - complaints/{complaintId}
+    //   Note: Detailed field-level schemas for these subcollections should be
+    //   added as their domain models are finalized. Access is strictly isolated
+    //   to the authenticated owner (request.auth.uid == ownerId).
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user is the owner for the given ownerId
+    function isOwner(ownerId) {
+      return isAuthenticated() && request.auth.uid == ownerId;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length bounds
+    function validStringLength(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    // Validate optional string field (if present, must be string within bounds)
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        validStringLength(request.resource.data[field], minLen, maxLen);
+    }
+
+    // Validate email format and length
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidOwner(data) {
+      return hasOnlyAllowedFields(['email', 'name', 'phone', 'createdAt']) &&
+        hasRequiredFields(['email', 'name', 'createdAt']) &&
+        isValidEmail(data.email) &&
+        validStringLength(data.name, 1, 120) &&
+        isValidOptionalString('phone', 0, 30) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return hasOnlyAllowedFields(['name', 'address', 'contact', 'isArchived', 'createdAt']) &&
+        hasRequiredFields(['name', 'address', 'contact', 'isArchived', 'createdAt']) &&
+        validStringLength(data.name, 1, 120) &&
+        validStringLength(data.address, 0, 500) &&
+        validStringLength(data.contact, 0, 100) &&
+        data.isArchived is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Owner & Multi-Tenant PG Subcollections
+    // ===============================================================
+    match /owners/{ownerId} {
+      allow read: if isOwner(ownerId);
+      allow create: if isOwner(ownerId) &&
+        isValidOwner(request.resource.data) &&
+        request.resource.data.createdAt == request.time;
+      allow update: if isOwner(ownerId) &&
+        isValidOwner(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isOwner(ownerId);
+
+      match /branches/{branchId} {
+        allow read: if isOwner(ownerId);
+        allow create: if isOwner(ownerId) &&
+          isValidBranch(request.resource.data) &&
+          request.resource.data.createdAt == request.time;
+        allow update: if isOwner(ownerId) &&
+          isValidBranch(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(ownerId);
+
+        match /floors/{floorId} {
+          allow read, write: if isOwner(ownerId);
+        }
+
+        match /rooms/{roomId} {
+          allow read, write: if isOwner(ownerId);
+        }
+
+        match /beds/{bedId} {
+          allow read, write: if isOwner(ownerId);
+        }
+
+        match /tenants/{tenantId} {
+          allow read, write: if isOwner(ownerId);
+
+          match /bedHistory/{historyId} {
+            allow read, write: if isOwner(ownerId);
+          }
+        }
+
+        match /rentInvoices/{invoiceId} {
+          allow read, write: if isOwner(ownerId);
+        }
+
+        match /payments/{paymentId} {
+          allow read, write: if isOwner(ownerId);
+        }
+
+        match /deposits/{depositId} {
+          allow read, write: if isOwner(ownerId);
+        }
+
+        match /expenses/{expenseId} {
+          allow read, write: if isOwner(ownerId);
+        }
+
+        match /complaints/{complaintId} {
+          allow read, write: if isOwner(ownerId);
+        }
+      }
+    }
+  }
+}

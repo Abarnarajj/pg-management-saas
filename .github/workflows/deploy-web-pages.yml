@@ -41,6 +41,9 @@ jobs:
       - name: Analyze Dart code
         run: flutter analyze
 
+      - name: Run tests
+        run: flutter test
+
       - name: Build Flutter web
         run: flutter build web --release --base-href /pg-management-saas/
 
