@@ -5,6 +5,14 @@ import '../../services/auth_service.dart';
 import '../../services/branch_service.dart';
 import '../branches/branches_screen.dart';
 import '../home/home_screen.dart';
+import '../operations/complaints_screen.dart';
+import '../operations/expenses_screen.dart';
+import '../operations/notices_screen.dart';
+import '../operations/reports_screen.dart';
+import '../rent/rent_screen.dart';
+import '../rooms/rooms_screen.dart';
+import '../staff/manage_staff_screen.dart';
+import '../tenants/tenants_screen.dart';
 
 class OwnerShell extends StatefulWidget {
   const OwnerShell({
@@ -62,22 +70,28 @@ class _OwnerShellState extends State<OwnerShell> {
                   setState(() => _selectedBranchId = branch?.id);
                 },
               ),
-              const _EmptyModuleView(
-                icon: Icons.meeting_room_outlined,
-                title: 'Rooms & Bed Grid',
-                subtitle: 'Phase 2 will add floors, rooms, and visual bed grid here.',
+              selectedBranch == null
+                  ? _NoBranchPrompt(ownerId: ownerId)
+                  : RoomsScreen(
+                      ownerId: ownerId,
+                      branchId: selectedBranch.id,
+                    ),
+              selectedBranch == null
+                  ? _NoBranchPrompt(ownerId: ownerId)
+                  : TenantsScreen(
+                      ownerId: ownerId,
+                      branchId: selectedBranch.id,
+                    ),
+              selectedBranch == null
+                  ? _NoBranchPrompt(ownerId: ownerId)
+                  : RentScreen(
+                      ownerId: ownerId,
+                      branchId: selectedBranch.id,
+                    ),
+              _OwnerMoreTab(
+                appUser: widget.appUser,
+                selectedBranch: selectedBranch,
               ),
-              const _EmptyModuleView(
-                icon: Icons.people_outline,
-                title: 'Tenants',
-                subtitle: 'Phase 3 will add tenants, bed assignment, shifting & vacate.',
-              ),
-              const _EmptyModuleView(
-                icon: Icons.currency_rupee_rounded,
-                title: 'Rent & Payments',
-                subtitle: 'Phase 4 will add monthly dues, Cash/UPI payments & WhatsApp reminders.',
-              ),
-              _OwnerMoreTab(appUser: widget.appUser),
             ],
           ),
           bottomNavigationBar: NavigationBar(
@@ -117,16 +131,10 @@ class _OwnerShellState extends State<OwnerShell> {
   }
 }
 
-class _EmptyModuleView extends StatelessWidget {
-  const _EmptyModuleView({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
+class _NoBranchPrompt extends StatelessWidget {
+  const _NoBranchPrompt({required this.ownerId});
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
+  final String ownerId;
 
   @override
   Widget build(BuildContext context) {
@@ -137,19 +145,29 @@ class _EmptyModuleView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 56, color: scheme.primary),
+            Icon(Icons.apartment_outlined, size: 56, color: scheme.primary),
             const SizedBox(height: 12),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+            const Text(
+              'Create a Branch First',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 6),
             Text(
-              subtitle,
+              'Add your first PG branch to manage rooms, tenants, and rent.',
               textAlign: TextAlign.center,
               style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => BranchesScreen(ownerId: ownerId),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.add_business_outlined),
+              label: const Text('Add Branch'),
             ),
           ],
         ),
@@ -159,9 +177,25 @@ class _EmptyModuleView extends StatelessWidget {
 }
 
 class _OwnerMoreTab extends StatelessWidget {
-  const _OwnerMoreTab({required this.appUser});
+  const _OwnerMoreTab({
+    required this.appUser,
+    required this.selectedBranch,
+  });
 
   final AppUser appUser;
+  final Branch? selectedBranch;
+
+  void _requireBranchAndOpen(BuildContext context, Widget Function(Branch) page) {
+    if (selectedBranch == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please create/select a branch first.')),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => page(selectedBranch!)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +214,10 @@ class _OwnerMoreTab extends StatelessWidget {
               appUser.name.isEmpty ? 'PG Owner' : appUser.name,
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
-            subtitle: Text('${appUser.email} • Role: Owner'),
+            subtitle: Text(
+              '${appUser.email}\nPhone: ${appUser.phone.isEmpty ? '-' : appUser.phone}',
+            ),
+            isThreeLine: true,
           ),
         ),
         const SizedBox(height: 12),
@@ -199,6 +236,79 @@ class _OwnerMoreTab extends StatelessWidget {
                     ),
                   );
                 },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.badge_outlined),
+                title: const Text('Staff'),
+                subtitle: const Text('Invite staff by email'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _requireBranchAndOpen(
+                  context,
+                  (b) => ManageStaffScreen(
+                    ownerId: appUser.uid,
+                    branchId: b.id,
+                    branchName: b.name,
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.receipt_outlined),
+                title: const Text('Expenses'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _requireBranchAndOpen(
+                  context,
+                  (b) => ExpensesScreen(
+                    ownerId: appUser.uid,
+                    branchId: b.id,
+                    branchName: b.name,
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.report_problem_outlined),
+                title: const Text('Complaints'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _requireBranchAndOpen(
+                  context,
+                  (b) => ComplaintsScreen(
+                    ownerId: appUser.uid,
+                    branchId: b.id,
+                    branchName: b.name,
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.campaign_outlined),
+                title: const Text('Notices'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _requireBranchAndOpen(
+                  context,
+                  (b) => NoticesScreen(
+                    ownerId: appUser.uid,
+                    branchId: b.id,
+                    branchName: b.name,
+                    canEdit: true,
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.bar_chart_outlined),
+                title: const Text('Reports'),
+                subtitle: const Text('Monthly income, expenses & occupancy'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _requireBranchAndOpen(
+                  context,
+                  (b) => ReportsScreen(
+                    ownerId: appUser.uid,
+                    branchId: b.id,
+                    branchName: b.name,
+                  ),
+                ),
               ),
               const Divider(height: 1),
               ListTile(

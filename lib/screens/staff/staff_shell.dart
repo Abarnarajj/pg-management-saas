@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../models/app_user.dart';
 import '../../services/auth_service.dart';
+import '../operations/complaints_screen.dart';
+import '../operations/notices_screen.dart';
+import '../rent/rent_screen.dart';
+import '../tenants/tenants_screen.dart';
 
 class StaffShell extends StatefulWidget {
   const StaffShell({
@@ -16,10 +20,14 @@ class StaffShell extends StatefulWidget {
 
 class _StaffShellState extends State<StaffShell> {
   int _tabIndex = 0;
+  String? _selectedBranchId;
 
   @override
   Widget build(BuildContext context) {
-    final titles = ['Assigned Branches', 'Tenants', 'Rent Entry', 'Complaints'];
+    final ownerId = widget.appUser.ownerId ?? '';
+    final branchIds = widget.appUser.branchIds;
+    final branchId = _selectedBranchId ?? (branchIds.isNotEmpty ? branchIds.first : null);
+    final titles = ['Branches', 'Tenants', 'Rent', 'Complaints'];
 
     return Scaffold(
       appBar: AppBar(
@@ -32,33 +40,71 @@ class _StaffShellState extends State<StaffShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _tabIndex,
-        children: [
-          _StaffEmptyTab(
-            icon: Icons.apartment_outlined,
-            title: 'Assigned Branches (${widget.appUser.branchIds.length})',
-            subtitle: widget.appUser.branchIds.isEmpty
-                ? 'No branches assigned to you yet. Ask your PG Owner to assign a branch.'
-                : 'Assigned branch views will appear in Phase 2.',
-          ),
-          const _StaffEmptyTab(
-            icon: Icons.people_outline,
-            title: 'Tenants',
-            subtitle: 'Tenant management for your assigned branches will appear in Phase 3.',
-          ),
-          const _StaffEmptyTab(
-            icon: Icons.currency_rupee_rounded,
-            title: 'Rent Entry',
-            subtitle: 'Cash/UPI rent entry for your assigned branches will appear in Phase 4.',
-          ),
-          const _StaffEmptyTab(
-            icon: Icons.report_problem_outlined,
-            title: 'Complaints',
-            subtitle: 'Branch complaints will appear in Phase 5.',
-          ),
-        ],
-      ),
+      body: branchId == null || ownerId.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No branches assigned to your account yet. Ask your PG Owner to assign a branch.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : IndexedStack(
+              index: _tabIndex,
+              children: [
+                ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    const Text(
+                      'Assigned Branches',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ...branchIds.map(
+                      (id) => Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: ListTile(
+                          leading: const Icon(Icons.apartment_rounded),
+                          title: Text('Branch ID: $id'),
+                          trailing: id == branchId
+                              ? const Chip(label: Text('ACTIVE'))
+                              : null,
+                          onTap: () => setState(() => _selectedBranchId = id),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => NoticesScreen(
+                              ownerId: ownerId,
+                              branchId: branchId,
+                              branchName: 'Branch',
+                              canEdit: false,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.campaign_outlined),
+                      label: const Text('View Branch Notices'),
+                    ),
+                  ],
+                ),
+                TenantsScreen(ownerId: ownerId, branchId: branchId),
+                RentScreen(ownerId: ownerId, branchId: branchId),
+                ComplaintsScreen(
+                  ownerId: ownerId,
+                  branchId: branchId,
+                  branchName: 'Assigned Branch',
+                ),
+              ],
+            ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
@@ -84,48 +130,6 @@ class _StaffShellState extends State<StaffShell> {
             label: 'Complaints',
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _StaffEmptyTab extends StatelessWidget {
-  const _StaffEmptyTab({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 56, color: scheme.primary),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -16,3 +16,27 @@ String formatRupees(num amount) {
   }
   return '${isNegative ? '-' : ''}₹${parts.join(',')},$lastThree';
 }
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String formatDate(DateTime dt) {
+  return '${dt.day.toString().padLeft(2, '0')} ${_months[dt.month - 1]} ${dt.year}';
+}
+
+String currentYearMonth([DateTime? dt]) {
+  final now = dt ?? DateTime.now();
+  return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+}
