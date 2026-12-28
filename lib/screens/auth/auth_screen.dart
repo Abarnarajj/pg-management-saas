@@ -111,14 +111,14 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  String get _title {
+  String get _subtitle {
     switch (_mode) {
       case _AuthMode.login:
-        return 'Owner Login';
+        return 'Sign in to continue';
       case _AuthMode.signUp:
-        return 'Create Owner Account';
+        return 'Sign up as PG Owner (or use your invited email)';
       case _AuthMode.forgotPassword:
-        return 'Reset Password';
+        return 'Reset your password';
     }
   }
 
@@ -154,7 +154,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'PG Management SaaS',
+                    'PG Management',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.bold,
@@ -162,33 +162,30 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _title,
+                    _subtitle,
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
                   ),
                   const SizedBox(height: 20),
-                  if (!DefaultFirebaseOptions.isConfigured || !widget.firebaseReady)
+                  if (!DefaultFirebaseOptions.isConfigured ||
+                      !widget.firebaseReady)
                     Card(
-                      color: scheme.tertiaryContainer,
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.info_outline_rounded,
-                              color: scheme.onTertiaryContainer,
-                            ),
+                            Icon(Icons.info_outline, color: scheme.primary),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 widget.initError ??
-                                    'Firebase config placeholder detected. Add your Firebase Web & Android keys in lib/firebase_options.dart to enable login.',
+                                    'Firebase config placeholder detected. Add your Firebase keys in lib/firebase_options.dart to enable login.',
                                 style: TextStyle(
                                   fontSize: 13,
-                                  color: scheme.onTertiaryContainer,
+                                  color: scheme.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -250,7 +247,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 keyboardType: TextInputType.phone,
                                 textInputAction: TextInputAction.next,
                                 decoration: const InputDecoration(
-                                  labelText: 'Phone (optional)',
+                                  labelText: 'Phone Number',
                                   prefixIcon: Icon(Icons.phone_outlined),
                                 ),
                               ),
@@ -314,7 +311,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       width: 22,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2.5,
-                                        color: Colors.white,
+                                        color: Colors.black,
                                       ),
                                     )
                                   : Text(_buttonText),

@@ -7,37 +7,57 @@ service cloud.firestore {
     // Assumed Data Model
     // ===============================================================
     //
-    // Collection: owners/{ownerId}
-    // Document ID: Firebase Auth UID (must equal request.auth.uid)
+    // Collection: users/{uid}
+    // Document ID: Firebase Auth UID (must equal request.auth.uid on create)
     // Fields:
-    //   - email: string (required, valid email format, <= 254 chars)
+    //   - email: string (required, valid email format, <= 254 chars, immutable)
+    //   - emailLower: string (required, valid email format, <= 254 chars, immutable)
     //   - name: string (required, 1..120 chars)
-    //   - phone: string (optional, <= 30 chars)
+    //   - phone: string (required, 0..30 chars)
+    //   - role: string (required, 'admin' | 'owner' | 'staff' | 'tenant', immutable)
+    //   - status: string (required, 'pending' | 'approved' | 'blocked')
+    //   - ownerId: string (optional for admin, required for owner/staff/tenant, 1..128 chars, immutable)
+    //   - branchIds: list of strings (required, <= 100 items)
+    //   - tenantId: string (optional, 1..128 chars)
+    //   - createdAt: timestamp (required, == request.time on create, immutable)
+    //
+    // Collection: invites/{emailLower}
+    // Document ID: Lowercase email address of invitee (<= 254 chars)
+    // Fields:
+    //   - ownerId: string (required, 1..128 chars, immutable)
+    //   - role: string (required, 'staff' | 'tenant')
+    //   - status: string (required, 'pending' | 'claimed' | 'revoked')
+    //   - email: string (optional, valid email format, <= 254 chars)
+    //   - emailLower: string (optional, valid email format, <= 254 chars)
+    //   - branchIds: list of strings (optional, <= 100 items)
+    //   - tenantId: string (optional, 1..128 chars)
+    //   - name: string (optional, 0..120 chars)
+    //   - createdAt: timestamp (optional, immutable if present)
+    //
+    // Collection: owners/{ownerId}
+    // Document ID: Firebase Auth UID (must equal request.auth.uid on create)
+    // Fields:
+    //   - email: string (required, valid email format, <= 254 chars, immutable)
+    //   - name: string (required, 1..120 chars)
+    //   - phone: string (optional, 0..30 chars)
+    //   - status: string (required, 'pending' | 'approved' | 'blocked')
     //   - createdAt: timestamp (required, == request.time on create, immutable)
     //
     // Collection: owners/{ownerId}/branches/{branchId}
     // Document ID: Auto-generated branch ID
     // Fields:
     //   - name: string (required, 1..120 chars)
-    //   - address: string (required, <= 500 chars)
-    //   - contact: string (required, <= 100 chars)
+    //   - address: string (required, 0..500 chars)
+    //   - contact: string (required, 0..100 chars)
     //   - isArchived: bool (required)
     //   - createdAt: timestamp (required, == request.time on create, immutable)
     //
     // Subcollections under owners/{ownerId}/branches/{branchId}/:
-    //   - floors/{floorId}
-    //   - rooms/{roomId}
-    //   - beds/{bedId}
-    //   - tenants/{tenantId}
-    //     - tenants/{tenantId}/bedHistory/{historyId}
-    //   - rentInvoices/{invoiceId}
-    //   - payments/{paymentId}
-    //   - deposits/{depositId}
-    //   - expenses/{expenseId}
+    //   - floors/{floorId}, rooms/{roomId}, beds/{bedId}, notices/{noticeId}
+    //   - staff/{staffId}, deposits/{depositId}, expenses/{expenseId}
+    //   - tenants/{tenantId} (and bedHistory/{histId})
+    //   - rentInvoices/{invoiceId}, payments/{paymentId}
     //   - complaints/{complaintId}
-    //   Note: Detailed field-level schemas for these subcollections should be
-    //   added as their domain models are finalized. Access is strictly isolated
-    //   to the authenticated owner (request.auth.uid == ownerId).
     //
     // ===============================================================
 
@@ -45,45 +65,92 @@ service cloud.firestore {
     // Helper Functions
     // ===============================================================
 
-    // Check if the user is authenticated
-    function isAuthenticated() {
+    function isSignedIn() {
       return request.auth != null;
     }
 
-    // Check if the authenticated user is the owner for the given ownerId
-    function isOwner(ownerId) {
-      return isAuthenticated() && request.auth.uid == ownerId;
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    // Validate required fields exist
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isVerified() &&
+        hasUserDoc() &&
+        userDoc().role == 'admin' &&
+        userDoc().status == 'approved';
+    }
+
+    function isApprovedOwner(ownerId) {
+      return isVerified() &&
+        request.auth.uid == ownerId &&
+        hasUserDoc() &&
+        userDoc().role == 'owner' &&
+        userDoc().status == 'approved';
+    }
+
+    function isApprovedStaff(ownerId, branchId) {
+      return isVerified() &&
+        hasUserDoc() &&
+        userDoc().role == 'staff' &&
+        userDoc().status == 'approved' &&
+        userDoc().ownerId == ownerId &&
+        ('branchIds' in userDoc()) &&
+        userDoc().branchIds is list &&
+        (branchId in userDoc().branchIds);
+    }
+
+    function isApprovedTenant(ownerId, branchId) {
+      return isVerified() &&
+        hasUserDoc() &&
+        userDoc().role == 'tenant' &&
+        userDoc().status == 'approved' &&
+        userDoc().ownerId == ownerId &&
+        ('branchIds' in userDoc()) &&
+        userDoc().branchIds is list &&
+        (branchId in userDoc().branchIds);
+    }
+
+    function hasTenantId() {
+      return ('tenantId' in userDoc()) &&
+        userDoc().tenantId is string &&
+        userDoc().tenantId.size() > 0;
+    }
+
+    // ===============================================================
+    // Validation Helpers
+    // ===============================================================
+
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
     }
 
-    // Validate that the document contains only allowed fields
     function hasOnlyAllowedFields(fields) {
       return request.resource.data.keys().hasOnly(fields);
     }
 
-    // Validate that immutable fields have not changed on update
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
-    // Validate string length bounds
     function validStringLength(value, minLen, maxLen) {
       return value is string &&
         value.size() >= minLen &&
         value.size() <= maxLen;
     }
 
-    // Validate optional string field (if present, must be string within bounds)
     function isValidOptionalString(field, minLen, maxLen) {
       return !(field in request.resource.data) ||
         validStringLength(request.resource.data[field], minLen, maxLen);
     }
 
-    // Validate email format and length
     function isValidEmail(email) {
       return email is string &&
         email.size() <= 254 &&
@@ -94,12 +161,52 @@ service cloud.firestore {
     // Domain Validators (Used in BOTH create and update)
     // ===============================================================
 
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'email', 'emailLower', 'name', 'phone', 'role', 'status',
+          'ownerId', 'branchIds', 'tenantId', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'email', 'emailLower', 'name', 'phone', 'role', 'status',
+          'branchIds', 'createdAt'
+        ]) &&
+        isValidEmail(data.email) &&
+        isValidEmail(data.emailLower) &&
+        validStringLength(data.name, 1, 120) &&
+        validStringLength(data.phone, 0, 30) &&
+        data.role in ['admin', 'owner', 'staff', 'tenant'] &&
+        data.status in ['pending', 'approved', 'blocked'] &&
+        isValidOptionalString('ownerId', 1, 128) &&
+        data.branchIds is list &&
+        data.branchIds.size() <= 100 &&
+        isValidOptionalString('tenantId', 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidInvite(data) {
+      return hasOnlyAllowedFields([
+          'ownerId', 'role', 'status', 'email', 'emailLower',
+          'branchIds', 'tenantId', 'name', 'createdAt'
+        ]) &&
+        hasRequiredFields(['ownerId', 'role', 'status']) &&
+        validStringLength(data.ownerId, 1, 128) &&
+        data.role in ['staff', 'tenant'] &&
+        data.status in ['pending', 'claimed', 'revoked'] &&
+        (!( 'email' in data ) || isValidEmail(data.email)) &&
+        (!( 'emailLower' in data ) || isValidEmail(data.emailLower)) &&
+        (!( 'branchIds' in data ) || (data.branchIds is list && data.branchIds.size() <= 100)) &&
+        isValidOptionalString('tenantId', 1, 128) &&
+        isValidOptionalString('name', 0, 120) &&
+        (!( 'createdAt' in data ) || data.createdAt is timestamp);
+    }
+
     function isValidOwner(data) {
-      return hasOnlyAllowedFields(['email', 'name', 'phone', 'createdAt']) &&
-        hasRequiredFields(['email', 'name', 'createdAt']) &&
+      return hasOnlyAllowedFields(['email', 'name', 'phone', 'status', 'createdAt']) &&
+        hasRequiredFields(['email', 'name', 'status', 'createdAt']) &&
         isValidEmail(data.email) &&
         validStringLength(data.name, 1, 120) &&
         isValidOptionalString('phone', 0, 30) &&
+        data.status in ['pending', 'approved', 'blocked'] &&
         data.createdAt is timestamp;
     }
 
@@ -121,66 +228,187 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Owner & Multi-Tenant PG Subcollections
+    // Users
+    // ===============================================================
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == uid &&
+        isValidUser(request.resource.data) &&
+        request.resource.data.role != 'admin' &&
+        request.resource.data.createdAt == request.time &&
+        (
+          (
+            request.resource.data.role == 'owner' &&
+            request.resource.data.status == 'pending' &&
+            request.resource.data.ownerId == uid
+          ) ||
+          (
+            request.resource.data.role in ['staff', 'tenant'] &&
+            request.resource.data.status == 'approved' &&
+            request.resource.data.emailLower == request.auth.token.email.lower() &&
+            exists(/databases/$(database)/documents/invites/$(request.resource.data.emailLower)) &&
+            get(/databases/$(database)/documents/invites/$(request.resource.data.emailLower)).data.status == 'pending' &&
+            get(/databases/$(database)/documents/invites/$(request.resource.data.emailLower)).data.role == request.resource.data.role &&
+            get(/databases/$(database)/documents/invites/$(request.resource.data.emailLower)).data.ownerId == request.resource.data.ownerId
+          )
+        );
+
+      allow update: if isAdmin() &&
+        uid != request.auth.uid &&
+        isValidUser(request.resource.data) &&
+        request.resource.data.role != 'admin' &&
+        areImmutableFieldsUnchanged(['email', 'emailLower', 'role', 'ownerId', 'createdAt']);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Invites
+    // ===============================================================
+    match /invites/{emailLower} {
+      allow read: if isAdmin() ||
+        (isSignedIn() && request.auth.token.email.lower() == emailLower) ||
+        isApprovedOwner(resource.data.ownerId);
+
+      allow create: if isApprovedOwner(request.resource.data.ownerId) &&
+        isValidInvite(request.resource.data) &&
+        request.resource.data.role in ['staff', 'tenant'] &&
+        request.resource.data.status == 'pending';
+
+      allow update: if (
+          isSignedIn() &&
+          request.auth.token.email.lower() == emailLower &&
+          resource.data.status == 'pending' &&
+          request.resource.data.status == 'claimed' &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.ownerId == resource.data.ownerId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        ) || (
+          isApprovedOwner(resource.data.ownerId) &&
+          isValidInvite(request.resource.data) &&
+          areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        );
+
+      allow delete: if isApprovedOwner(resource.data.ownerId) || isAdmin();
+    }
+
+    // ===============================================================
+    // Owners & Multi-Tenant PG Subcollections
     // ===============================================================
     match /owners/{ownerId} {
-      allow read: if isOwner(ownerId);
-      allow create: if isOwner(ownerId) &&
+      allow read: if isSignedIn() && (request.auth.uid == ownerId || isAdmin());
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == ownerId &&
         isValidOwner(request.resource.data) &&
+        request.resource.data.status == 'pending' &&
         request.resource.data.createdAt == request.time;
-      allow update: if isOwner(ownerId) &&
-        isValidOwner(request.resource.data) &&
-        areImmutableFieldsUnchanged(['createdAt']);
-      allow delete: if isOwner(ownerId);
+
+      allow update: if isValidOwner(request.resource.data) &&
+        areImmutableFieldsUnchanged(['email', 'createdAt']) &&
+        (
+          isAdmin() ||
+          (isApprovedOwner(ownerId) && request.resource.data.status == resource.data.status)
+        );
+
+      allow delete: if false;
 
       match /branches/{branchId} {
-        allow read: if isOwner(ownerId);
-        allow create: if isOwner(ownerId) &&
+        allow read: if isApprovedOwner(ownerId) ||
+          isApprovedStaff(ownerId, branchId) ||
+          isApprovedTenant(ownerId, branchId);
+
+        allow create: if isApprovedOwner(ownerId) &&
           isValidBranch(request.resource.data) &&
           request.resource.data.createdAt == request.time;
-        allow update: if isOwner(ownerId) &&
+
+        allow update: if isApprovedOwner(ownerId) &&
           isValidBranch(request.resource.data) &&
           areImmutableFieldsUnchanged(['createdAt']);
-        allow delete: if isOwner(ownerId);
+
+        allow delete: if isApprovedOwner(ownerId);
 
         match /floors/{floorId} {
-          allow read, write: if isOwner(ownerId);
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            isApprovedTenant(ownerId, branchId);
+          allow write: if isApprovedOwner(ownerId);
         }
 
         match /rooms/{roomId} {
-          allow read, write: if isOwner(ownerId);
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            isApprovedTenant(ownerId, branchId);
+          allow write: if isApprovedOwner(ownerId);
         }
 
         match /beds/{bedId} {
-          allow read, write: if isOwner(ownerId);
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            isApprovedTenant(ownerId, branchId);
+          allow write: if isApprovedOwner(ownerId);
+        }
+
+        match /notices/{noticeId} {
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            isApprovedTenant(ownerId, branchId);
+          allow write: if isApprovedOwner(ownerId);
+        }
+
+        match /staff/{staffId} {
+          allow read, write: if isApprovedOwner(ownerId);
+        }
+
+        match /deposits/{depositId} {
+          allow read, write: if isApprovedOwner(ownerId);
+        }
+
+        match /expenses/{expenseId} {
+          allow read, write: if isApprovedOwner(ownerId);
         }
 
         match /tenants/{tenantId} {
-          allow read, write: if isOwner(ownerId);
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            (isApprovedTenant(ownerId, branchId) && hasTenantId() && userDoc().tenantId == tenantId);
+          allow write: if isApprovedOwner(ownerId) || isApprovedStaff(ownerId, branchId);
 
-          match /bedHistory/{historyId} {
-            allow read, write: if isOwner(ownerId);
+          match /bedHistory/{histId} {
+            allow read: if isApprovedOwner(ownerId) ||
+              isApprovedStaff(ownerId, branchId) ||
+              (isApprovedTenant(ownerId, branchId) && hasTenantId() && userDoc().tenantId == tenantId);
+            allow write: if isApprovedOwner(ownerId) || isApprovedStaff(ownerId, branchId);
           }
         }
 
         match /rentInvoices/{invoiceId} {
-          allow read, write: if isOwner(ownerId);
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            (isApprovedTenant(ownerId, branchId) && hasTenantId() && resource.data.tenantId == userDoc().tenantId);
+          allow write: if isApprovedOwner(ownerId) || isApprovedStaff(ownerId, branchId);
         }
 
         match /payments/{paymentId} {
-          allow read, write: if isOwner(ownerId);
-        }
-
-        match /deposits/{depositId} {
-          allow read, write: if isOwner(ownerId);
-        }
-
-        match /expenses/{expenseId} {
-          allow read, write: if isOwner(ownerId);
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            (isApprovedTenant(ownerId, branchId) && hasTenantId() && resource.data.tenantId == userDoc().tenantId);
+          allow write: if isApprovedOwner(ownerId) || isApprovedStaff(ownerId, branchId);
         }
 
         match /complaints/{complaintId} {
-          allow read, write: if isOwner(ownerId);
+          allow read: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            (isApprovedTenant(ownerId, branchId) && hasTenantId() && resource.data.tenantId == userDoc().tenantId);
+          allow create: if isApprovedOwner(ownerId) ||
+            isApprovedStaff(ownerId, branchId) ||
+            (isApprovedTenant(ownerId, branchId) &&
+              hasTenantId() &&
+              request.resource.data.tenantId == userDoc().tenantId &&
+              validStringLength(request.resource.data.tenantId, 1, 128));
+          allow update, delete: if isApprovedOwner(ownerId) || isApprovedStaff(ownerId, branchId);
         }
       }
     }

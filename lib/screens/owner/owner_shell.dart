@@ -1,36 +1,33 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../models/app_user.dart';
 import '../../models/branch.dart';
 import '../../services/auth_service.dart';
 import '../../services/branch_service.dart';
 import '../branches/branches_screen.dart';
 import '../home/home_screen.dart';
 
-class AppShell extends StatefulWidget {
-  const AppShell({
+class OwnerShell extends StatefulWidget {
+  const OwnerShell({
     super.key,
-    required this.user,
-    required this.themeMode,
-    required this.onChangeThemeMode,
+    required this.appUser,
   });
 
-  final User user;
-  final ThemeMode themeMode;
-  final ValueChanged<ThemeMode> onChangeThemeMode;
+  final AppUser appUser;
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  State<OwnerShell> createState() => _OwnerShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _OwnerShellState extends State<OwnerShell> {
   final BranchService _branchService = BranchService();
   int _tabIndex = 0;
   String? _selectedBranchId;
 
   @override
   Widget build(BuildContext context) {
-    final ownerId = widget.user.uid;
-    final ownerName = widget.user.displayName ?? widget.user.email ?? 'Owner';
+    final ownerId = widget.appUser.uid;
+    final ownerName =
+        widget.appUser.name.isEmpty ? widget.appUser.email : widget.appUser.name;
 
     return StreamBuilder<List<Branch>>(
       stream: _branchService.watchBranches(ownerId),
@@ -49,25 +46,6 @@ class _AppShellState extends State<AppShell> {
         return Scaffold(
           appBar: AppBar(
             title: Text(titles[_tabIndex]),
-            actions: [
-              IconButton(
-                tooltip: widget.themeMode == ThemeMode.dark
-                    ? 'Switch to Light Mode'
-                    : 'Switch to Dark Mode',
-                onPressed: () {
-                  widget.onChangeThemeMode(
-                    widget.themeMode == ThemeMode.dark
-                        ? ThemeMode.light
-                        : ThemeMode.dark,
-                  );
-                },
-                icon: Icon(
-                  widget.themeMode == ThemeMode.dark
-                      ? Icons.light_mode_outlined
-                      : Icons.dark_mode_outlined,
-                ),
-              ),
-            ],
           ),
           body: IndexedStack(
             index: _tabIndex,
@@ -84,34 +62,27 @@ class _AppShellState extends State<AppShell> {
                   setState(() => _selectedBranchId = branch?.id);
                 },
               ),
-              const _PhasePlaceholder(
+              const _EmptyModuleView(
                 icon: Icons.meeting_room_outlined,
-                title: 'Rooms & Beds',
-                subtitle: 'Coming in Phase 2: floors, rooms, and visual bed grid.',
+                title: 'Rooms & Bed Grid',
+                subtitle: 'Phase 2 will add floors, rooms, and visual bed grid here.',
               ),
-              const _PhasePlaceholder(
+              const _EmptyModuleView(
                 icon: Icons.people_outline,
                 title: 'Tenants',
-                subtitle:
-                    'Coming in Phase 3: tenant profiles, bed assignment, shifting & vacate.',
+                subtitle: 'Phase 3 will add tenants, bed assignment, shifting & vacate.',
               ),
-              const _PhasePlaceholder(
-                icon: Icons.receipt_long_outlined,
+              const _EmptyModuleView(
+                icon: Icons.currency_rupee_rounded,
                 title: 'Rent & Payments',
-                subtitle:
-                    'Coming in Phase 4: monthly dues, Cash/UPI payments & WhatsApp reminders.',
+                subtitle: 'Phase 4 will add monthly dues, Cash/UPI payments & WhatsApp reminders.',
               ),
-              _MoreTab(
-                ownerId: ownerId,
-                ownerEmail: widget.user.email ?? '',
-                themeMode: widget.themeMode,
-                onChangeThemeMode: widget.onChangeThemeMode,
-              ),
+              _OwnerMoreTab(appUser: widget.appUser),
             ],
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tabIndex,
-            onDestinationSelected: (index) => setState(() => _tabIndex = index),
+            onDestinationSelected: (i) => setState(() => _tabIndex = i),
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),
@@ -146,8 +117,8 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
-class _PhasePlaceholder extends StatelessWidget {
-  const _PhasePlaceholder({
+class _EmptyModuleView extends StatelessWidget {
+  const _EmptyModuleView({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -187,29 +158,29 @@ class _PhasePlaceholder extends StatelessWidget {
   }
 }
 
-class _MoreTab extends StatelessWidget {
-  const _MoreTab({
-    required this.ownerId,
-    required this.ownerEmail,
-    required this.themeMode,
-    required this.onChangeThemeMode,
-  });
+class _OwnerMoreTab extends StatelessWidget {
+  const _OwnerMoreTab({required this.appUser});
 
-  final String ownerId;
-  final String ownerEmail;
-  final ThemeMode themeMode;
-  final ValueChanged<ThemeMode> onChangeThemeMode;
+  final AppUser appUser;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Card(
           child: ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-            title: const Text('Signed in as'),
-            subtitle: Text(ownerEmail),
+            leading: CircleAvatar(
+              backgroundColor: scheme.primary,
+              foregroundColor: Colors.black,
+              child: const Icon(Icons.person_outline),
+            ),
+            title: Text(
+              appUser.name.isEmpty ? 'PG Owner' : appUser.name,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text('${appUser.email} • Role: Owner'),
           ),
         ),
         const SizedBox(height: 12),
@@ -218,32 +189,23 @@ class _MoreTab extends StatelessWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.apartment_outlined),
-                title: const Text('Manage Branches'),
+                title: const Text('Branches'),
                 subtitle: const Text('Add, edit, or archive PG branches'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => BranchesScreen(ownerId: ownerId),
+                      builder: (_) => BranchesScreen(ownerId: appUser.uid),
                     ),
                   );
                 },
               ),
               const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.dark_mode_outlined),
-                title: const Text('Dark Mode'),
-                value: themeMode == ThemeMode.dark,
-                onChanged: (dark) {
-                  onChangeThemeMode(dark ? ThemeMode.dark : ThemeMode.light);
-                },
-              ),
-              const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.logout, color: Colors.red),
-                title: const Text(
+                leading: Icon(Icons.logout, color: scheme.error),
+                title: Text(
                   'Sign Out',
-                  style: TextStyle(color: Colors.red),
+                  style: TextStyle(color: scheme.error),
                 ),
                 onTap: () => AuthService().signOut(),
               ),
